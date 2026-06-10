@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>课堂点名系统 - Classroom Roll Call</title>
+    <link rel="stylesheet" href="css/style.css?v=5">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+
+<!-- Three.js Particle Background (click to morph) -->
+<canvas id="particleCanvas"></canvas>
+
+<div id="app">
+
+    <!-- ==================== WELCOME SCREEN ==================== -->
+    <div v-if="!currentUser && !showAuthModal" class="welcome-screen">
+        <div class="welcome-content">
+            <div class="welcome-star">✦</div>
+            <h1 class="welcome-title">欢迎使用课堂点名系统</h1>
+            <p class="welcome-subtitle">Classroom Roll Call System</p>
+            <button class="welcome-btn" @click="openAuth">
+                <span>登 录</span>
+            </button>
+            <p class="welcome-hint">点击背景切换形态 · 滚动滚轮缩放 · 拖动旋转视角</p>
+        </div>
+
+        <!-- Smart_UI Controls (bottom bar) -->
+        <div class="smart-bar">
+            <button class="smart-btn" onclick="window._morphParticle()">✦ Change Shape</button>
+            <div class="smart-schemes">
+    <span class="smart-scheme active" data-id="ocean" onclick="window._setParticleColor('ocean')" style="background:linear-gradient(135deg,#4da8ff,#00d4aa)" title="Ocean"></span>
+    <span class="smart-scheme" data-id="fire" onclick="window._setParticleColor('fire')" style="background:linear-gradient(135deg,#ff6b6b,#ffa500)" title="Fire"></span>
+    <span class="smart-scheme" data-id="purple" onclick="window._setParticleColor('purple')" style="background:linear-gradient(135deg,#a78bfa,#f472b6)" title="Purple"></span>
+    <span class="smart-scheme" data-id="nature" onclick="window._setParticleColor('nature')" style="background:linear-gradient(135deg,#4ade80,#22d3ee)" title="Nature"></span>
+    <span class="smart-scheme" data-id="rainbow" onclick="window._setParticleColor('rainbow')" style="background:linear-gradient(to right, red,orange,yellow,green,blue,indigo,violet)" title="Rainbow"></span>
+</div>
+        </div>
+    </div>
+
+    <!-- ==================== AUTH MODAL ==================== -->
+    <div v-if="!currentUser && showAuthModal" class="auth-overlay" @click.self="closeAuth">
+        <div class="auth-card">
+            <!-- Close button -->
+            <button class="auth-close" @click="closeAuth">✕</button>
+
+            <!-- Brand -->
+            <div class="auth-brand">
+                <div class="auth-icon">📋</div>
+                <h1>课堂点名系统</h1>
+                <p>Classroom Roll Call</p>
+            </div>
+
+            <!-- Tab Switcher -->
+            <div class="auth-tabs">
+                <button :class="{active: authMode==='login'}" @click="switchAuthMode('login')">密码登录</button>
+                <button :class="{active: authMode==='register'}" @click="switchAuthMode('register')">注册账号</button>
+            </div>
+
+            <!-- Messages -->
+            <div v-if="authError" class="auth-msg error">{{ authError }}</div>
+            <div v-if="authSuccess" class="auth-msg success">{{ authSuccess }}</div>
+
+            <!-- Login Form -->
+            <form v-if="authMode === 'login'" @submit.prevent="doLogin">
+                <div class="auth-field">
+                    <label>用户名 / 手机号</label>
+                    <input class="auth-input" v-model="loginForm.username"
+                           placeholder="请输入用户名或手机号" autocomplete="username">
+                </div>
+                <div class="auth-field">
+                    <label>密码</label>
+                    <input class="auth-input" type="password" v-model="loginForm.password"
+                           placeholder="请输入密码" autocomplete="current-password">
+                </div>
+                <button type="submit" class="auth-btn" :disabled="authLoading">
+                    {{ authLoading ? '登录中...' : '登 录' }}
+                </button>
+            </form>
+
+            <!-- Register Form -->
+            <form v-if="authMode === 'register'" @submit.prevent="doRegister">
+                <div class="auth-field">
+                    <label>用户名 *</label>
+                    <input class="auth-input" v-model="registerForm.username"
+                           placeholder="请输入用户名" autocomplete="username">
+                </div>
+                <div class="auth-field">
+                    <label>手机号</label>
+                    <input class="auth-input" v-model="registerForm.phone"
+                           placeholder="请输入手机号（可选）" autocomplete="tel">
+                </div>
+                <div class="auth-field">
+                    <label>密码 *</label>
+                    <input class="auth-input" type="password" v-model="registerForm.password"
+                           placeholder="至少4位密码" autocomplete="new-password">
+                </div>
+                <button type="submit" class="auth-btn" :disabled="authLoading">
+                    {{ authLoading ? '注册中...' : '注 册' }}
+                </button>
+                <button type="button" class="auth-ghost-btn" @click="switchAuthMode('login')">← 返回登录</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MAIN APP ==================== -->
+    <div v-if="currentUser" class="app-body">
+
+        <!-- Toast -->
+        <div v-if="toast" :class="'toast ' + toast.type">{{ toast.msg }}</div>
+
+        <div class="app-container">
+
+            <!-- Sidebar -->
+            <aside class="sidebar">
+                <div class="sidebar-brand">
+                    <h2>📋 课堂点名</h2>
+                    <p>Classroom Roll Call</p>
+                </div>
+
+                <div class="sidebar-user">
+                    <div class="user-avatar">👤</div>
+                    <div class="user-info">
+                        <strong>{{ currentUser.username }}</strong>
+                        <span>{{ currentUser.phone || '未绑定手机' }}</span>
+                    </div>
+                </div>
+
+                <nav class="sidebar-nav">
+                    <div class="nav-item" :class="{active: currentTab==='dashboard'}" @click="switchTab('dashboard')">
+                        <span class="icon">📊</span> <span>系统首页</span>
+                    </div>
+                    <div class="nav-item" :class="{active: currentTab==='students'}" @click="switchTab('students')">
+                        <span class="icon">👨‍🎓</span> <span>学生管理</span>
+                    </div>
+                    <div class="nav-item" :class="{active: currentTab==='rollcall'}" @click="switchTab('rollcall')">
+                        <span class="icon">🎯</span> <span>课堂点名</span>
+                    </div>
+                    <div class="nav-item" :class="{active: currentTab==='stats'}" @click="switchTab('stats')">
+                        <span class="icon">📈</span> <span>统计报表</span>
+                    </div>
+                    <div style="flex:1;"></div>
+                    <div class="nav-item" @click="logout" style="opacity:0.5;">
+                        <span class="icon">🚪</span> <span>退出登录</span>
+                    </div>
+                </nav>
+            </aside>
+
+            <!-- Main Content -->
+            <main class="main-content">
+
+                <!-- Dashboard -->
+                <div v-if="currentTab === 'dashboard'">
+                    <div class="page-header">
+                        <h1>📊 系统首页</h1>
+                        <p>课堂点名系统概览</p>
+                    </div>
+
+                    <div class="stats-row">
+                        <div class="stat-card">
+                            <div class="stat-icon blue">👨‍🎓</div>
+                            <div class="stat-info"><h3>{{ overview.totalStudents }}</h3><p>学生总数</p></div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon orange">📢</div>
+                            <div class="stat-info"><h3>{{ overview.totalCalls }}</h3><p>累计点名</p></div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon green">✅</div>
+                            <div class="stat-info"><h3>{{ overview.totalAnswers }}</h3><p>累计回答</p></div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon red">🆕</div>
+                            <div class="stat-info"><h3>{{ overview.neverCalledCount }}</h3><p>未点名</p></div>
+                        </div>
+                    </div>
+
+                    <div class="stats-row" style="grid-template-columns: 1fr 1fr;">
+                        <div class="content-card">
+                            <h3>📋 最近点名记录</h3>
+                            <div v-if="recentRecords.length === 0" class="empty-state">
+                                <div class="icon">📭</div><p>暂无点名记录，去点名吧！</p>
+                            </div>
+                            <div v-else class="record-list">
+                                <div v-for="r in recentRecords" :key="r.id" class="record-item">
+                                    <div><strong>{{ r.studentName }}</strong><span style="color:var(--text-muted);margin-left:8px;">{{ r.studentNo }}</span></div>
+                                    <div style="display:flex;align-items:center;gap:10px;">
+                                        <span class="time">{{ formatTime(r.calledTime) }}</span>
+                                        <span :class="'record-badge ' + (r.answered ? 'answered' : 'not-answered')">{{ r.answered ? '✓ 已回答' : '✗ 未回答' }}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="content-card">
+                            <h3>📈 回答率概览</h3>
+                            <div style="text-align:center;padding:20px;">
+                                <div style="font-size:3rem;font-weight:800;color:var(--primary);text-shadow:0 0 20px var(--primary-glow);">{{ overview.averageAnswerRate }}</div>
+                                <p style="color:var(--text-secondary);">全班平均回答率</p>
+                                <div style="margin-top:12px;padding:12px;background:rgba(255,255,255,0.03);border-radius:8px;border:1px solid rgba(255,255,255,0.06);">
+                                    <span>📢 {{ overview.totalCalls }} 次点名</span><span style="margin-left:16px;">✅ {{ overview.totalAnswers }} 次回答</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Students -->
+                <div v-if="currentTab === 'students'">
+                    <div class="page-header"><h1>👨‍🎓 学生管理</h1><p>管理学生信息，支持 Excel 批量导入</p></div>
+                    <div class="content-card">
+                        <div class="student-toolbar">
+                            <div class="toolbar-left">
+                                <button class="btn btn-primary" @click="openAddStudent">＋ 添加学生</button>
+                                <label class="btn btn-outline" style="cursor:pointer;">📥 导入Excel<input type="file" accept=".xlsx,.xls" style="display:none" @change="importExcel"></label>
+                                <button v-if="students.length > 0" class="btn btn-outline btn-sm" @click="autoSelectNeverCalled">🔍 选择未点名</button>
+                                <button v-if="selectedIds.length > 0" class="btn btn-outline btn-sm" @click="clearSelection">✖ 清除选择</button>
+                                <button v-if="selectedIds.length > 0" class="btn btn-danger btn-sm" @click="batchDelete">🗑 批量删除 ({{ selectedIds.length }})</button>
+                            </div>
+                            <div class="toolbar-right">
+                                <span class="student-count">共 {{ students.length }} 名学生</span>
+                                <span v-if="selectedIds.length > 0" class="selected-count">已选 {{ selectedIds.length }} 人</span>
+                                <label v-if="students.length > 0" class="checkbox-label select-all-label"><input type="checkbox" :checked="isAllSelected" @change="toggleSelectAll"><span>{{ isAllSelected ? '取消全选' : '全选' }}</span></label>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="table" v-if="students.length > 0">
+                                <thead><tr><th style="width:36px;"><input type="checkbox" :checked="isAllSelected" @change="toggleSelectAll"></th><th style="width:40px;">#</th><th>学号</th><th>姓名</th><th>班级</th><th>点名次数</th><th>回答次数</th><th>回答率</th><th>操作</th></tr></thead>
+                                <tbody>
+                                    <tr v-for="(s, idx) in students" :key="s.id" :class="{'row-selected': selectedIds.includes(s.id)}">
+                                        <td><input type="checkbox" :checked="selectedIds.includes(s.id)" @change="toggleSelect(s.id)"></td><td>{{ idx + 1 }}</td><td>{{ s.studentNo }}</td><td><strong>{{ s.name }}</strong></td><td>{{ s.className }}</td><td>{{ s.totalCalled }}</td><td>{{ s.totalAnswered }}</td><td>{{ formatRate(s.answerRate) }}</td>
+                                        <td><button class="btn btn-outline btn-sm" @click="openEditStudent(s)">✏️ 编辑</button><button class="btn btn-danger btn-sm" @click="deleteStudent(s.id)" style="margin-left:4px;">🗑 删除</button></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <div v-else class="empty-state"><div class="icon">📭</div><p>暂无学生数据，请添加学生或导入 Excel</p></div>
+                        </div>
+                    </div>
+                    <!-- Import Modal -->
+                    <div v-if="showImportModal" class="modal-overlay" @click.self="showImportModal=false">
+                        <div class="modal-box"><h3>📥 导入结果</h3>
+                            <div style="margin-bottom:16px;"><p><strong style="color:#4ade80;">✅ 成功导入：</strong>{{ importModalData.count }} 人</p><p v-if="importModalData.skippedCount > 0" style="color:var(--danger);"><strong>⚠ 未导入：</strong>{{ importModalData.skippedCount }} 人</p><p v-if="importModalData.headerError" style="color:var(--danger);"><strong>❌ 导入失败：</strong>{{ importModalData.headerError }}</p></div>
+                            <div v-if="importModalData.skippedNos && importModalData.skippedNos.length > 0" class="skipped-list"><div v-for="(item, i) in importModalData.skippedNos" :key="i">• {{ item }}</div></div>
+                            <div class="form-actions"><button class="btn btn-primary" @click="showImportModal=false">确定</button></div>
+                        </div>
+                    </div>
+                    <!-- Student Modal -->
+                    <div v-if="showStudentModal" class="modal-overlay" @click.self="showStudentModal=false">
+                        <div class="modal-box"><h3>{{ editingStudent ? '编辑学生' : '添加学生' }}</h3>
+                            <div class="form-group"><label>学号 *</label><input class="form-control" v-model="studentForm.studentNo" placeholder="请输入学号"></div>
+                            <div class="form-group"><label>姓名 *</label><input class="form-control" v-model="studentForm.name" placeholder="请输入姓名"></div>
+                            <div class="form-group"><label>班级</label><input class="form-control" v-model="studentForm.className" placeholder="请输入班级"></div>
+                            <div class="form-actions"><button class="btn btn-outline" @click="showStudentModal=false">取消</button><button class="btn btn-primary" @click="saveStudent">{{ editingStudent ? '保存' : '添加' }}</button></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Roll Call (Orbital) -->
+                <div v-if="currentTab === 'rollcall'">
+                    <div class="page-header"><h1>🎯 课堂点名</h1><p>加权随机点名 — 行星轨道选人，点名次数少的学生优先级更高</p></div>
+                    <div class="rollcall-container">
+                        <div :class="['orbital-stage', rollCallState]">
+                            <div v-if="rollCallState === 'idle'" class="orbital-idle">
+                                <div class="orbital-star">✦</div>
+                                <p class="orbital-hint">点击下方按钮启动行星轨道</p>
+                            </div>
+                            <div v-if="rollCallState === 'spinning'" class="orbital-scene">
+                                <div class="orbital-core"></div>
+                                <div class="orbital-ring" :style="{transform: 'rotateY(' + orbitalAngle + 'deg)'}">
+                                    <div v-for="(name, i) in orbitalPlanets" :key="i" class="orbital-planet" :style="{transform: 'rotateY(' + (i * 360 / orbitalPlanets.length) + 'deg) translateZ(200px)'}">
+                                        <div class="planet-label">{{ name }}</div>
+                                        <div class="planet-dot"></div>
+                                    </div>
+                                </div>
+                                <div class="orbital-trail"></div>
+                                <div class="orbital-trail trail-2"></div>
+                            </div>
+                            <div v-if="rollCallState === 'result'" class="orbital-result">
+                                <div class="result-planet">
+                                    <div class="result-core">✦</div>
+                                    <div class="result-orbit"></div>
+                                </div>
+                                <div class="result-name">{{ selectedStudent?.name || '---' }}</div>
+                                <div class="result-info" v-if="selectedStudent?.studentNo">{{ selectedStudent.studentNo }} · {{ selectedStudent.className }}</div>
+                                <div class="result-stats" v-if="selectedStudent?.totalCalled !== undefined">已点名 {{ selectedStudent.totalCalled }} 次 · 已回答 {{ selectedStudent.totalAnswered }} 次</div>
+                            </div>
+                        </div>
+                        <div v-if="rollCallState === 'idle'"><button class="btn btn-primary btn-lg" @click="doRollCall" style="min-width:200px; justify-content: center;">🚀 随机选人</button></div>
+                        <div v-if="rollCallState === 'spinning'" style="margin-top:20px;"><button class="btn btn-primary btn-lg" disabled style="opacity:0.4;">行星旋转中...</button></div>
+                        <div v-if="rollCallState === 'result'" class="answer-buttons"><button class="btn-answer-yes" @click="markAnswer(true)">✅ 回答正确</button><button class="btn-answer-no" @click="markAnswer(false)">❌ 未回答</button></div>
+                    </div>
+                    <div class="content-card" style="max-width:700px;margin:24px auto 0;"><h3>📋 最近点名记录</h3>
+                        <div v-if="recentRecords.length === 0" class="empty-state"><p>暂无记录</p></div>
+                        <div v-else class="record-list">
+                            <div v-for="r in recentRecords.slice(0, 8)" :key="r.id" class="record-item"><div><strong>{{ r.studentName }}</strong><span style="color:var(--text-muted);margin-left:8px;">{{ r.studentNo }}</span></div><div style="display:flex;align-items:center;gap:10px;"><span class="time">{{ formatTime(r.calledTime) }}</span><span :class="'record-badge ' + (r.answered ? 'answered' : 'not-answered')">{{ r.answered ? '✓ 已答' : '✗ 未答' }}</span></div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Stats -->
+                <div v-if="currentTab === 'stats'">
+                    <div class="page-header"><h1>📈 统计报表</h1><p>全班点名数据统计与可视化</p></div>
+                    <div class="content-card"><h3>📊 点名次数 vs 回答次数</h3><div id="chartContainer" class="chart-container"></div></div>
+                    <div class="content-card"><h3>🏆 学生排名（按回答率）</h3>
+                        <div class="table-wrap" v-if="ranking.length > 0">
+                            <table class="table ranking-table"><thead><tr><th style="width:12%;">排名</th><th style="width:25%;">学号</th><th style="width:15%;">姓名</th><th style="width:16%;">点名次数</th><th style="width:16%;">回答次数</th><th style="width:16%;">回答率</th></tr></thead>
+                                <tbody><tr v-for="(r, idx) in ranking" :key="r.id" :style="{background: idx === 0 ? 'rgba(251,191,36,0.06)' : ''}"><td><span v-if="idx===0">🥇</span><span v-else-if="idx===1">🥈</span><span v-else-if="idx===2">🥉</span><span v-else>{{ idx+1 }}</span></td><td>{{ r.studentNo }}</td><td><strong>{{ r.name }}</strong></td><td>{{ r.totalCalled }}</td><td>{{ r.totalAnswered }}</td><td><span :style="{color: r.answerRate >= 0.8 ? '#4ade80' : r.answerRate >= 0.5 ? '#fbbf24' : '#ff6b6b', fontWeight: 600}">{{ formatPct(r.answerRate) }}</span></td></tr></tbody>
+                            </table>
+                        </div>
+                        <div v-else class="empty-state"><div class="icon">📭</div><p>暂无统计数据</p></div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+import { startParticles, morphParticle, changeParticleColor } from './js/particles.js';
+startParticles('particleCanvas');
+// Expose globally for Smart_UI controls
+window._morphParticle = morphParticle;
+window._setParticleColor = changeParticleColor;
+</script>
+
+<script src="js/app.js?v=5"></script>
+</body>
+</html>
